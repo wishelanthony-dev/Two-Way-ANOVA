@@ -1,0 +1,165 @@
+---
+title: "Two-Way ANOVA Analysis: The Effect of Vitamin C Supplement and Dose on Tooth
+  Growth"
+author: "Wishel Adrienne T. Anthony"
+date: "12/10/2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: '2'
+    df_print: paged
+  pdf_document:
+    toc: true
+    toc_depth: 2
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+library(tidyverse)
+library(car)
+library(rstatix)
+library(ggpubr)
+library(knitr)
+
+# Load and prepare dataset
+data("ToothGrowth")
+df <- ToothGrowth %>%
+  mutate(
+    supp = factor(supp, levels = c("OJ", "VC"),
+                  labels = c("Orange Juice (OJ)", "Ascorbic Acid (VC)")),
+    dose = factor(dose, levels = c(0.5, 1, 2),
+                  labels = c("0.5 mg", "1.0 mg", "2.0 mg"))
+  )
+
+str(df)
+
+# Descriptive statistics
+desc_cells <- df %>%
+  group_by(supp, dose) %>%
+  summarise(
+    n = n(),
+    Mean = round(mean(len), 2),
+    SD = round(sd(len), 2),
+    Median = round(median(len), 2),
+    IQR = round(IQR(len), 2),
+    .groups = "drop"
+  )
+
+desc_supp <- df %>%
+  group_by(supp) %>%
+  summarise(
+    n = n(),
+    Mean = round(mean(len), 2),
+    SD = round(sd(len), 2),
+    .groups = "drop"
+  )
+
+desc_dose <- df %>%
+  group_by(dose) %>%
+  summarise(
+    n = n(),
+    Mean = round(mean(len), 2),
+    SD = round(sd(len), 2),
+    .groups = "drop"
+  )
+
+print(desc_cells)
+print(desc_supp)
+print(desc_dose)
+
+# Visualizations
+p_box <- ggplot(df, aes(x = dose, y = len, fill = supp)) +
+  geom_boxplot(alpha = 0.75, outlier.shape = NA, position = position_dodge(0.8)) +
+  geom_jitter(aes(color = supp),
+              position = position_jitterdodge(jitter.width = 0.15, dodge.width = 0.8),
+              size = 2, alpha = 0.85) +
+  scale_fill_brewer(palette = "Set2") +
+  scale_color_brewer(palette = "Dark2") +
+  labs(
+    title = "Tooth Length Distribution by Dose Level and Supplement Type",
+    x = "Vitamin C Dose (mg/day)",
+    y = "Odontoblast Length",
+    fill = "Supplement",
+    color = "Supplement"
+  ) +
+  theme_minimal(base_size = 12)
+
+print(p_box)
+
+p_int <- ggline(
+  df, x = "dose", y = "len", color = "supp",
+  add = c("mean_se", "jitter"),
+  palette = "Dark2",
+  title = "Interaction Plot: Mean Tooth Length (± SE) by Dose and Supplement",
+  xlab = "Vitamin C Dose (mg/day)",
+  ylab = "Mean Tooth Length",
+  legend.title = "Supplement"
+)
+
+print(p_int)
+
+# Assumption testing
+outliers <- df %>%
+  group_by(supp, dose) %>%
+  identify_outliers(len)
+
+print(outliers)
+
+shapiro_cells <- df %>%
+  group_by(supp, dose) %>%
+  shapiro_test(len) %>%
+  mutate(statistic = round(statistic, 4), p = round(p, 4))
+
+print(shapiro_cells)
+
+aov_model <- aov(len ~ supp * dose, data = df)
+
+shapiro_resid <- shapiro.test(residuals(aov_model))
+print(shapiro_resid)
+
+p_qq <- ggqqplot(residuals(aov_model), title = "Normal Q-Q Plot of ANOVA Residuals")
+print(p_qq)
+
+levene_res <- leveneTest(len ~ supp * dose, data = df, center = median)
+print(levene_res)
+
+# Two-Way ANOVA
+anova_summary <- summary(aov_model)
+print(anova_summary)
+
+anova_tidy <- anova_summary(aov_model)
+print(anova_tidy)
+
+# Effect sizes
+es_partial <- eta_squared(aov_model, partial = TRUE)
+es_full    <- eta_squared(aov_model, partial = FALSE)
+
+effect_table <- data.frame(
+  Effect = es_partial$Effect,
+  Partial_Eta_Sq = round(es_partial$ges, 4),
+  Eta_Sq = round(es_full$ges, 4)
+)
+
+print(effect_table)
+
+# Post-hoc analysis
+tukey_res <- TukeyHSD(aov_model)
+print(tukey_res)
+
+simple_supp <- df %>%
+  group_by(dose) %>%
+  tukey_hsd(len ~ supp) %>%
+  select(dose, group1, group2, estimate, conf.low, conf.high, p.adj, p.adj.signif)
+
+print(simple_supp)
+
+simple_dose <- df %>%
+  group_by(supp) %>%
+  tukey_hsd(len ~ dose) %>%
+  select(supp, group1, group2, estimate, conf.low, conf.high, p.adj, p.adj.signif)
+
+print(simple_dose)
